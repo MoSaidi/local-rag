@@ -6,11 +6,18 @@ from pypdf import PdfWriter
 from tokenizers import Tokenizer, models, pre_tokenizers
 
 
-def test_overlap():
+@pytest.mark.parametrize(
+    "text,first,second",
+    [
+        ("one two three four five", "one two three", "three four five"),
+        ("Café  déjà vu à Paris", "Café  déjà vu", "vu à Paris"),
+    ],
+)
+def test_overlap(text, first, second):
     t = Tokenizer(models.WordLevel({"x": 0}, unk_token="x"))
     t.pre_tokenizer = pre_tokenizers.Whitespace()
-    result = list(chunks([("Intro", 1, "one two three four five"), ("Empty", 2, "")], t, 3, 1))
-    assert result == [("Intro", 1, "one two three"), ("Intro", 1, "three four five")]
+    result = list(chunks([("Intro", 1, text), ("Empty", 2, "")], t, 3, 1))
+    assert result == [("Intro", 1, first), ("Intro", 1, second)]
 
 
 def test_headings(tmp_path):

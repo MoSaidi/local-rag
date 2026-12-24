@@ -10,12 +10,20 @@ updates:
     directories:
       - /apps/rag-api
       - /apps/ingest
+    # Ingestion needs source character offsets, which 1.0.0 no longer returns.
+    ignore:
+      - dependency-name: tokenizers
+        versions: ["1.0.0"]
     schedule:
       interval: weekly
     commit-message:
       prefix: fix(deps)
   - package-ecosystem: npm
     directory: /apps/rag-api/frontend
+    # Revisit when typescript-eslint raises its TypeScript peer dependency limit.
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
     schedule:
       interval: weekly
     commit-message:
@@ -26,12 +34,18 @@ updates:
       - /apps
       - /apps/ingest
       - /apps/rag-api
+    # Built from apps/runtime.Dockerfile before the three dependent images.
+    ignore:
+      - dependency-name: local-rag-runtime
     schedule:
       interval: weekly
     commit-message:
       prefix: fix(deps)
   - package-ecosystem: docker-compose
     directory: /apps
+    # These tags identify locally built services, including the CUDA variants.
+    ignore:
+      - dependency-name: "local-rag-*"
     schedule:
       interval: weekly
     commit-message:

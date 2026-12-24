@@ -1,6 +1,12 @@
 name: Create release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (for example, v1.1.0)
+        required: true
+        type: string
   workflow_call:
     inputs:
       tag:
@@ -13,6 +19,7 @@ permissions:
 
 jobs:
   release:
+    if: github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     concurrency: release-${{ inputs.tag }}
     env:
@@ -20,16 +27,27 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Package the tagged source and changelog
-        run: bash scripts/package-release.sh
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            git merge-base --is-ancestor "refs/tags/$TAG^{commit}" HEAD
+          fi
+          # Keep the current publishing logic when retrying an older release.
+          cp scripts/build-services.sh "$RUNNER_TEMP/build-services.sh"
+          git checkout --detach "refs/tags/$TAG"
+          bash scripts/package-release.sh
       - name: Build tagged services
-        run: bash scripts/build-services.sh
+        run: bash "$RUNNER_TEMP/build-services.sh"
       - name: Publish API and worker images to GHCR
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/docker.XXXXXXXX")
+          export DOCKER_CONFIG
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$DOCKER_CONFIG"' EXIT
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for service in rag-api ingest; do
             image="ghcr.io/${GITHUB_REPOSITORY,,}/$service:${TAG#v}"

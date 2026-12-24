@@ -63,4 +63,6 @@ After a successful push to the default branch, [Commitizen](../.cz.toml) reads t
 
 The workflow updates both Python service versions and lockfiles, generates `CHANGELOG.md` and pushes the release commit and annotated tag together. The [release job](../.github/workflows/create-release.yml) builds from that tag, publishes versioned `rag-api` and `ingest` images to GHCR and attaches a source archive and SHA-256 checksum to the GitHub release. Model weights are downloaded during setup.
 
-The workflow uses the built-in GitHub token. Repository rules must allow Actions to push the release commit and tag, create releases and publish packages. If publication fails after tagging, rerun the failed job on the original CI run. A manual CI run on a branch validates the code without bumping the version.
+The workflow uses the built-in GitHub token. Repository rules must allow Actions to push the release commit and tag, create releases and publish packages. A manual CI run on a branch validates the code without bumping the version.
+
+To retry a failed publication after a workflow change, open **Actions → Create release → Run workflow** on the default branch. Enter the existing tag, such as `v1.1.0`. The workflow uses the current build script with the tagged source and checks that the tagged commit is in the default branch history. For an existing GHCR package, check **Package settings → Manage Actions access** and grant this repository **Write** access if needed.
