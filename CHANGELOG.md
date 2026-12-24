@@ -1,3 +1,9 @@
+## v1.1.3 (2026-12-24)
+
+### Fix
+
+- **deps**: bump node in /apps/rag-api (#6)
+
 ## v1.1.2 (2026-12-24)
 
 ### Refactor
