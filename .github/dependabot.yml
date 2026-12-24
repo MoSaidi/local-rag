@@ -17,7 +17,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: fix(deps)
+      prefix: chore(deps)
   - package-ecosystem: npm
     directory: /apps/rag-api/frontend
     # Revisit when typescript-eslint raises its TypeScript peer dependency limit.
@@ -27,7 +27,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: fix(deps)
+      prefix: chore(deps)
       prefix-development: chore(deps-dev)
   - package-ecosystem: docker
     directories:
@@ -40,7 +40,7 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: fix(deps)
+      prefix: chore(deps)
   - package-ecosystem: docker-compose
     directory: /apps
     # These tags identify locally built services, including the CUDA variants.
@@ -49,4 +49,4 @@ updates:
     schedule:
       interval: weekly
     commit-message:
-      prefix: fix(deps)
+      prefix: chore(deps)
