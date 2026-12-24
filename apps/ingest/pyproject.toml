@@ -1,6 +1,6 @@
 [project]
 name="local-ingest"
-version="1.1.0"
+version="1.1.1"
 requires-python="==3.13.*"
 dependencies=["httpx","psycopg[binary]","pypdf","python-docx","tokenizers==0.22.2","prometheus-client"]
 
