@@ -4,4 +4,9 @@ COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_NO_CACHE=1 UV_MANAGED_PYTHON=1 UV_LINK_MODE=copy PYTHONPATH=/srv:/srv/src PYTHONUNBUFFERED=1 UV_FROZEN=1 UV_NO_SYNC=1
 WORKDIR /srv
 COPY apps/ingest/.python-version .
-RUN uv python install && ln -s /opt/python/cpython-3.13.15-linux-x86_64-gnu/bin/python3 /usr/local/bin/python-runtime
+# Keep the link inside the tree copied into the inference images.
+ENV PATH="/opt/python/bin:${PATH}"
+RUN uv python install \
+    && mkdir -p /opt/python/bin \
+    && ln -s "$(uv python find --managed-python)" /opt/python/bin/python-runtime \
+    && python-runtime --version

@@ -10,7 +10,7 @@ x-inference: &inference
   <<: *runtime
   volumes: ["../.local/models:/models:ro","../.local/${CONTROL_DIR:-control}:/control:ro"]
   healthcheck:
-    test: ["CMD","/opt/python/cpython-3.13.15-linux-x86_64-gnu/bin/python3","-c","import urllib.request; urllib.request.urlopen('http://localhost:8080/health',timeout=3)"]
+    test: ["CMD","python-runtime","-c","import urllib.request; urllib.request.urlopen('http://localhost:8080/health',timeout=3)"]
     interval: 10s
     timeout: 5s
     retries: 12
