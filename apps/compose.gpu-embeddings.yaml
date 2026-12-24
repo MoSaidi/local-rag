@@ -1,0 +1,17 @@
+# Added by scripts/compose when `task gpu:enable` found a supported GPU.
+# TEI_CUDA_IMAGE is the pinned TEI build for that GPU's architecture, chosen by
+# scripts/gpu_check.py. The CUDA build always embeds on the GPU.
+services:
+  embeddings:
+    image: local-rag-platform-embeddings-cuda
+    build:
+      args:
+        IMAGE: ${TEI_CUDA_IMAGE:?run task gpu:enable}
+    environment: {ACCELERATOR: gpu}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

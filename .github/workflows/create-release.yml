@@ -1,0 +1,45 @@
+name: Create release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    concurrency: release-${{ inputs.tag }}
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          persist-credentials: false
+      - name: Package the tagged source and changelog
+        run: bash scripts/package-release.sh
+      - name: Build tagged services
+        run: bash scripts/build-services.sh
+      - name: Publish API and worker images to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for service in rag-api ingest; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}/$service:${TAG#v}"
+            docker tag "local-rag-$service:ci" "$image"
+            docker push "$image"
+            echo "- \`$image\`" >> dist/release-notes.md
+          done
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "Release $TAG" \
+            --notes-file dist/release-notes.md dist/*.tar.gz dist/SHA256SUMS

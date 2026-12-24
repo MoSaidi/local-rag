@@ -1,0 +1,114 @@
+name: local-rag-platform
+x-runtime: &runtime
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+  stop_grace_period: 25s
+  networks: [private]
+x-inference: &inference
+  user: "${LOCAL_UID:-1000}:1000"
+  <<: *runtime
+  volumes: ["../.local/models:/models:ro","../.local/${CONTROL_DIR:-control}:/control:ro"]
+  healthcheck:
+    test: ["CMD","/opt/python/cpython-3.13.15-linux-x86_64-gnu/bin/python3","-c","import urllib.request; urllib.request.urlopen('http://localhost:8080/health',timeout=3)"]
+    interval: 10s
+    timeout: 5s
+    retries: 12
+services:
+  pgvector:
+    image: pgvector/pgvector@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    networks: [private]
+    restart: unless-stopped
+    secrets: [postgres]
+    environment:
+      POSTGRES_DB: localrag
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d localrag -h 127.0.0.1"]
+      interval: 4s
+      retries: 20
+  llm:
+    image: local-rag-platform-llm
+    <<: *inference
+    build:
+      context: ..
+      dockerfile: apps/inference.Dockerfile
+      args:
+        IMAGE: ghcr.io/ggml-org/llama.cpp@sha256:5b43086e3ba7ea5794d72904654f6cd41224a9b1c6ac0398f4940ee380d30f23
+    environment: {KIND: llm}
+    cpus: ${LLM_CPU:-4}
+    mem_limit: ${LLM_MEMORY:-4g}
+  embeddings:
+    image: local-rag-platform-embeddings
+    <<: *inference
+    build:
+      context: ..
+      dockerfile: apps/inference.Dockerfile
+      args:
+        IMAGE: ghcr.io/huggingface/text-embeddings-inference@sha256:2538ea1c9640d3763b15af668039d24172d063b42337b0c27796fc2be180c78d
+    environment: {KIND: embedding, RAYON_NUM_THREADS: 2, OMP_NUM_THREADS: 2}
+    cpus: ${TEI_CPU:-2}
+    mem_limit: ${TEI_MEMORY:-2g}
+  storage:
+    image: local-rag-runtime:1
+    network_mode: none
+    command: ["chown","${LOCAL_UID:-1000}:1000","/documents"]
+    volumes: ["documents:/documents"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+  migrate:
+    image: local-rag-api:1
+    depends_on:
+      storage: {condition: service_completed_successfully}
+      pgvector: {condition: service_healthy}
+    networks: [private]
+    volumes: ["../config:/srv/config:ro"]
+    secrets: [postgres,rag,worker,admin]
+    command: [uv,run,--no-sync,core.py]
+    user: "${LOCAL_UID:-1000}:1000"
+  rag-api:
+    <<: *runtime
+    image: local-rag-api:1
+    build: {context: .., dockerfile: apps/rag-api/Dockerfile}
+    user: "${LOCAL_UID:-1000}:1000"
+    ports: ["127.0.0.1:${PORT:-8080}:8080"]
+    environment: {ROLE: rag, ORIGIN: "http://127.0.0.1:${PORT:-8080}"}
+    secrets: [rag,session]
+    volumes: ["documents:/documents","../.local/models:/models:ro","../config:/srv/config:ro"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      llm: {condition: service_started}
+      embeddings: {condition: service_started}
+    healthcheck:
+      test: ["CMD","python-runtime","-c","import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz')"]
+      interval: 10s
+  ingest-worker:
+    image: local-rag-platform-ingest-worker
+    <<: *runtime
+    build: {context: .., dockerfile: apps/ingest/Dockerfile}
+    user: "${LOCAL_UID:-1000}:1000"
+    networks: [private,downloads]
+    secrets: [worker]
+    environment: {ROLE: worker, TOKENIZERS_PARALLELISM: 'false'}
+    volumes: ["documents:/documents","../.local/models:/models","../.local/${CONTROL_DIR:-control}:/control"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      embeddings: {condition: service_started}
+    cpus: ${WORKER_CPU:-2}
+    mem_limit: ${WORKER_MEMORY:-2g}
+    healthcheck:
+      test: ["CMD","python-runtime","-c","import os,time; assert time.time()-os.stat('/tmp/alive').st_mtime<30"]
+      interval: 10s
+networks:
+  private: {}
+  downloads: {}
+volumes:
+  database: {}
+  documents: {}
+secrets:
+  postgres: {file: "../.local/${SECRETS_DIR:-secrets}/postgres"}
+  worker: {file: "../.local/${SECRETS_DIR:-secrets}/worker"}
+  rag: {file: "../.local/${SECRETS_DIR:-secrets}/rag"}
+  session: {file: "../.local/${SECRETS_DIR:-secrets}/session"}
+  admin: {file: "../.local/${SECRETS_DIR:-secrets}/admin"}

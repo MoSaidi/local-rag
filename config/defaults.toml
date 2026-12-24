@@ -1,0 +1,23 @@
+# Applied on first setup and when an administrator restores defaults.
+# Generation
+llm = "qwen-1.5b"
+device = "cpu"
+temperature = 0.3
+output = 384
+context = 4096
+prompt = "Answer clearly and accurately. Say when you are unsure."
+timeout = 120
+
+# Retrieval
+embedding = "bge-small"
+top_k = 5
+similarity = 0.60
+relevance = 0.65
+budget = 1200
+
+# Ingestion
+chunk = 300
+overlap = 40
+batch = 16
+upload = 2000000
+formats = ["pdf", "docx", "md", "txt"]

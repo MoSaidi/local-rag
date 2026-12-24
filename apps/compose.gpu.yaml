@@ -1,0 +1,16 @@
+# Added by scripts/compose after `task gpu:enable`. Swaps llama.cpp for the
+# matching CUDA build and exposes NVIDIA GPUs to the LLM container. The model
+# still runs on CPU until Settings → Models → Inference device is set to GPU.
+services:
+  llm:
+    image: local-rag-platform-llm-cuda
+    build:
+      args:
+        IMAGE: ghcr.io/ggml-org/llama.cpp:server-cuda-b12464@sha256:6b1c681b535a15d406c7270fd2730f5bd36d3598fbb0ca894bfa47857a700fe3
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

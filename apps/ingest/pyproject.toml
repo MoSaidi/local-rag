@@ -1,0 +1,11 @@
+[project]
+name="local-ingest"
+version="1.0.0"
+requires-python="==3.13.*"
+dependencies=["httpx","psycopg[binary]","pypdf","python-docx","tokenizers==0.22.2","prometheus-client"]
+
+[dependency-groups]
+dev=["pytest","ruff"]
+
+[tool.pytest.ini_options]
+pythonpath=["src","..","../.."]

@@ -1,0 +1,17 @@
+[tool.commitizen]
+name = "cz_conventional_commits"
+version = "1.0.0"
+version_scheme = "semver2"
+tag_format = "v$version"
+annotated_tag = true
+bump_message = "chore(release): $new_version"
+update_changelog_on_bump = true
+changelog_incremental = true
+changelog_file = "CHANGELOG.md"
+version_files = [
+  "apps/rag-api/pyproject.toml:^version",
+  "apps/ingest/pyproject.toml:^version",
+]
+pre_bump_hooks = [
+  "uv lock --project apps/rag-api && uv lock --project apps/ingest && git add apps/rag-api/uv.lock apps/ingest/uv.lock",
+]

@@ -1,0 +1,26 @@
+-- Set up the database tables, pgvector search indexes, and permissions for the API and ingestion worker.
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE TABLE users(name text primary key, password text not null, admin boolean default false, epoch int default 0);
+CREATE TABLE conversations(id uuid primary key default gen_random_uuid(), owner text references users, title text, updated timestamptz default now());
+CREATE TABLE messages(id bigint generated always as identity primary key, conversation uuid references conversations on delete cascade, role text, content text, sources jsonb default '[]', mode text, status text, created timestamptz default now());
+CREATE INDEX ON messages(conversation,id);
+CREATE TABLE indexes(id uuid primary key default gen_random_uuid(),model text,revision text,dim int,status text,created timestamptz default now());
+CREATE UNIQUE INDEX active ON indexes(status) WHERE status='active';
+CREATE TABLE settings(singleton boolean primary key default true check(singleton),config jsonb,version int default 1, maintenance boolean default false);
+CREATE TABLE documents(id uuid primary key, name text, checksum text unique, size bigint, format text, status text, error text, progress int default 0, generation int default 1, uploaded timestamptz default now(), indexed timestamptz);
+CREATE TABLE revisions(id uuid primary key default gen_random_uuid(),document uuid references documents on delete cascade,idx uuid references indexes on delete cascade, generation int,unique(document,idx));
+CREATE TABLE chunks(id uuid primary key default gen_random_uuid(),revision uuid references revisions on delete cascade,ordinal int,heading text,page int,content text,unique(revision,ordinal));
+CREATE TABLE embeddings(chunk uuid primary key references chunks on delete cascade,idx uuid references indexes on delete cascade,embedding vector);
+CREATE INDEX emb384 ON embeddings USING hnsw ((embedding::vector(384)) vector_cosine_ops) WHERE vector_dims(embedding)=384;
+CREATE INDEX emb768 ON embeddings USING hnsw ((embedding::vector(768)) vector_cosine_ops) WHERE vector_dims(embedding)=768;
+CREATE TABLE jobs(id uuid primary key default gen_random_uuid(),kind text,document uuid references documents on delete cascade,generation int,payload jsonb default '{}',status text default 'pending',attempts int default 0,run_at timestamptz default now(),lease timestamptz,token uuid,progress int default 0,error text,created timestamptz default now(),duration float);
+CREATE INDEX ON jobs(status,run_at);
+CREATE UNIQUE INDEX single_change ON jobs((1)) WHERE kind='activate' AND status IN ('pending','processing');
+CREATE TABLE heartbeat(id boolean primary key default true,seen timestamptz);
+GRANT USAGE ON SCHEMA public TO rag,worker;
+GRANT SELECT,INSERT,UPDATE,DELETE ON conversations,messages,documents,jobs TO rag;
+GRANT SELECT,UPDATE ON settings,users TO rag;
+GRANT SELECT ON indexes,revisions,chunks,embeddings,heartbeat TO rag;
+GRANT SELECT,INSERT,UPDATE,DELETE ON indexes,revisions,chunks,embeddings,heartbeat,jobs,documents TO worker;
+GRANT SELECT,UPDATE ON settings TO worker;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO rag;

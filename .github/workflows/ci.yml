@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: ['**']
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  COMMITIZEN: commitizen==4.19.2
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - name: Check Conventional Commits
+        if: github.ref_type != 'tag' && github.event_name != 'workflow_dispatch'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            uvx --from "$COMMITIZEN" cz check --message "$(git log -1 --format=%B "$TIP")"
+          else
+            uvx --from "$COMMITIZEN" cz check --rev-range "$BASE..$TIP"
+          fi
+      - name: Lint and test Python services
+        run: |
+          uv run --locked --project apps/rag-api ruff check apps scripts models tests
+          uv run --locked --project apps/rag-api ruff format --check apps scripts models tests
+          for service in apps/rag-api apps/ingest; do
+            (cd "$service" && uv run --locked pytest -q)
+          done
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/rag-api/frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read Node.js version from the frontend build stage
+        id: node
+        run: |
+          version=$(sed -n 's/^FROM node:\([0-9.]*\)-.*/\1/p' ../Dockerfile)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+          cache-dependency-path: apps/rag-api/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/compose config --quiet
+      - run: bash scripts/build-services.sh
+
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan dependencies for fixable high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  bump:
+    needs: [backend, frontend, docker, trivy]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'branch' &&
+      github.ref_name == github.event.repository.default_branch &&
+      !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: bump-default-branch
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - id: bump
+        run: |
+          git fetch origin "$GITHUB_REF"
+          if [[ "$(git rev-parse FETCH_HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "A newer push will handle the release."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          uvx --from "$COMMITIZEN" cz -nr 21 bump --yes
+          if [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]; then
+            echo "No release required." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          tag=$(git describe --exact-match --match 'v[0-9]*' HEAD)
+          git push --atomic origin "HEAD:$GITHUB_REF" "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [backend, frontend, docker, trivy, bump]
+    if: >-
+      !cancelled() && !failure() &&
+      (needs.bump.outputs.tag != '' || github.ref_type == 'tag')
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/create-release.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag || github.ref_name }}

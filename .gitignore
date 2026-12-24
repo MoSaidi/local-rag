@@ -1,0 +1,16 @@
+.local/
+**/.venv/
+**/__pycache__/
+*.pyc
+.env
+node_modules/
+dist/
+.cache/
+test-results/
+playwright-report/
+.ruff_cache/
+.pytest_cache/
+corpus/input
+corpus/build/
+backups/
+.task/

@@ -1,0 +1,130 @@
+version: '3'
+vars:
+  DC: scripts/compose
+  PY: uv run --locked --project apps/rag-api
+  UI: apps/rag-api/frontend
+  PATHS: apps scripts models tests
+tasks:
+  check:
+    desc: Check local prerequisites
+    preconditions:
+      - sh: command -v docker && command -v uv && command -v openssl && command -v curl
+        msg: Install Docker, uv, OpenSSL and curl.
+      - sh: docker info >/dev/null && scripts/compose version
+        msg: Start Docker and install Compose v2.
+    cmds:
+      - uv --version
+      - docker --version
+      - df -h .
+  gpu:check:
+    desc: Check NVIDIA hardware, host driver and Docker CUDA readiness
+    cmds: ['{{.PY}} scripts/gpu_check.py']
+  gpu:enable:
+    desc: Embed on the GPU and offer it for chat in Settings when CUDA is ready
+    cmds:
+      - '{{.PY}} scripts/gpu_check.py --enable'
+      - task: build
+      - task: up
+  gpu:disable:
+    desc: Return chat and embeddings to the CPU-only builds
+    cmds:
+      - rm -f .local/gpu
+      - task: build
+      - task: up
+  setup:
+    desc: Prepare the application, dependencies, secrets and verified default models
+    deps: [check]
+    cmds:
+      - task: secrets
+      - task: deps:sync
+      - task: models
+      - task: build
+  python:install:
+    cmds:
+      - for p in apps/rag-api apps/ingest; do (cd "$p" && uv python install) || exit 1; done
+  deps:sync:
+    deps: [python:install]
+    cmds:
+      - for p in apps/rag-api apps/ingest; do (cd "$p" && uv sync --locked) || exit 1; done
+  deps:lock:
+    deps: [python:install]
+    cmds:
+      - for p in apps/rag-api apps/ingest; do (cd "$p" && uv lock --upgrade) || exit 1; done
+  models:
+    desc: Verify models or install a catalog entry with MODEL
+    cmds: ['uv run --locked --project apps/ingest models/manager.py {{if .MODEL}}{{.MODEL | shellQuote}}{{end}}']
+  secrets:
+    cmds: [bash scripts/secrets.sh]
+  corpus:
+    desc: Preview local documents in SOURCE (default corpus/input)
+    cmds: ['{{.PY}} python -m scripts.corpus list --source {{.SOURCE | default "corpus/input" | shellQuote}}']
+  build:
+    desc: Build pinned services
+    cmds:
+      - docker build -t local-rag-runtime:1 -f apps/runtime.Dockerfile .
+      - '{{.DC}} build'
+  up:
+    desc: Start the platform and wait for readiness
+    cmds:
+      - '{{.DC}} up -d --no-build'
+      - bash scripts/ready.sh
+  ingest:
+    desc: Import local documents from SOURCE (default corpus/input)
+    cmds: ['{{.PY}} python -m scripts.corpus ingest --source {{.SOURCE | default "corpus/input" | shellQuote}}']
+  ingest:sample:
+    desc: Download and import the optional Kubernetes sample
+    cmds: ['{{.PY}} python -m scripts.corpus sample']
+  reindex:
+    cmds: ['{{.PY}} python -m scripts.corpus reindex']
+  status:
+    cmds: ['{{.DC}} ps -a']
+  logs:
+    cmds: ['{{.DC}} logs --tail 100 -f']
+  frontend:deps:
+    internal: true
+    dir: '{{.UI}}'
+    sources: [package-lock.json, package.json]
+    generates: [node_modules/.package-lock.json]
+    cmds: [npm ci --no-audit --no-fund]
+  lint:
+    deps: [frontend:deps]
+    cmds:
+      - '{{.PY}} ruff check {{.PATHS}}'
+      - '{{.PY}} ruff format --check {{.PATHS}}'
+      - cd {{.UI}} && npm run lint
+  format:
+    deps: [frontend:deps]
+    cmds:
+      - '{{.PY}} ruff check --select I --fix {{.PATHS}}'
+      - '{{.PY}} ruff format {{.PATHS}}'
+      - cd {{.UI}} && npx prettier --write src tests
+  test:
+    desc: Run both pytest suites and build the frontend
+    deps: [frontend:deps]
+    cmds:
+      - for p in apps/rag-api apps/ingest; do (cd "$p" && uv run --locked pytest -q) || exit 1; done
+      - cd {{.UI}} && npm run build
+  integration:
+    desc: Run isolated browser, database, recovery and inference tests
+    deps: [frontend:deps]
+    cmds: [bash tests/integration/run.sh]
+  smoke-test:
+    desc: Verify the running application using temporary data
+    cmds: ['{{.PY}} scripts/smoke.py']
+  restart:
+    cmds:
+      - '{{.DC}} restart llm embeddings ingest-worker rag-api'
+      - bash scripts/ready.sh
+  backup:
+    cmds: ['{{.PY}} scripts/archive.py backup']
+  restore:
+    requires: {vars: [BACKUP]}
+    prompt: Replace the current knowledge base and settings with this backup?
+    cmds: ['{{.PY}} scripts/archive.py restore {{.BACKUP | shellQuote}}']
+  down:
+    cmds: ['{{.DC}} down']
+  clean:
+    prompt: Permanently remove the database, documents, downloaded models and local credentials?
+    cmds:
+      - '{{.DC}} down --volumes'
+      - '{{.PY}} scripts/archive.py clean'

@@ -1,0 +1,14 @@
+.git
+.local
+.env
+**/.venv
+**/node_modules
+**/__pycache__
+**/dist
+**/.cache
+backups
+corpus/input
+corpus/build
+**/test-results
+.task
+**/.env

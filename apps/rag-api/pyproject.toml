@@ -1,0 +1,11 @@
+[project]
+name="local-rag-api"
+version="1.0.0"
+requires-python="==3.13.*"
+dependencies=["httpx","psycopg[binary]","fastapi","uvicorn","python-multipart","prometheus-client"]
+
+[dependency-groups]
+dev=["pytest","ruff"]
+
+[tool.pytest.ini_options]
+pythonpath=["src","..","../.."]
