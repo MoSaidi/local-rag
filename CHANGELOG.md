@@ -1,3 +1,9 @@
+## v1.1.2 (2026-12-24)
+
+### Refactor
+
+- **docker**: replace hardcoded Python paths with a stable symlink
+
 ## v1.1.1 (2026-12-24)
 
 ### Fix
