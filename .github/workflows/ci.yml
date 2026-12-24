@@ -29,12 +29,21 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           TIP: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
-            uvx --from "$COMMITIZEN" cz check --message "$(git log -1 --format=%B "$TIP")"
-          else
-            uvx --from "$COMMITIZEN" cz check --rev-range "$BASE..$TIP"
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+              uvx --from "$COMMITIZEN" cz check --message "$(git log -1 --format=%B "$TIP")"
+              exit 0
+            fi
+            BASE="refs/remotes/origin/$DEFAULT_BRANCH"
+            git rev-parse --verify "$BASE^{commit}" >/dev/null
+            if git merge-base --is-ancestor "$TIP" "$BASE"; then
+              echo "No branch-specific commits to check."
+              exit 0
+            fi
           fi
+          uvx --from "$COMMITIZEN" cz check --rev-range "$BASE..$TIP"
       - name: Lint and test Python services
         run: |
           uv run --locked --project apps/rag-api ruff check apps scripts models tests
