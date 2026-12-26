@@ -34,4 +34,4 @@ A failed restore can leave the API and worker stopped. Inspect the command outpu
 
 ## Remove local data
 
-Use `task down` to stop services and keep data. **`task clean` deletes the database and document volumes, model cache, control files and local secrets after confirmation.** Backups, source documents and downloaded sample files remain on disk.
+Use `task down` to stop services and keep data. **`task clean` deletes the database and document volumes, model cache, control files, monitoring history, Grafana database and local secrets after confirmation.** Backups, source documents and downloaded sample files remain on disk.

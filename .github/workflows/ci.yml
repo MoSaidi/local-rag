@@ -83,7 +83,20 @@ jobs:
         with:
           persist-credentials: false
       - run: scripts/compose config --quiet
-      - run: bash scripts/build-services.sh
+      - run: bash scripts/check-monitoring.sh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - run: GPU=0 bash scripts/check-bake.sh
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          GHA_CACHE: "true"
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ci
+          load: true
+          set: |
+            ci-*.labels.org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            ci-*.labels.org.opencontainers.image.revision=${{ github.sha }}
 
   trivy:
     runs-on: ubuntu-latest

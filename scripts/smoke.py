@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import httpx
+from prometheus_client.parser import text_string_to_metric_families
 
 origin = "http://127.0.0.1:" + os.getenv("PORT", "8080")
 c = httpx.Client(base_url=origin, headers={"Origin": origin, "X-Local-RAG": "1"}, timeout=180)
@@ -54,10 +55,21 @@ def chat(q):
     return events
 
 
+def grounded_answers():
+    response = c.get("/metrics")
+    response.raise_for_status()
+    return sum(
+        sample.value
+        for family in text_string_to_metric_families(response.text)
+        for sample in family.samples
+        if sample.name == "rag_answers_total" and sample.labels["mode"] == "documentation"
+    )
+
+
 def smoke():
     login()
     assert req("GET", "system/status")["worker"]
-    assert "inference_requests" in c.get("/metrics").text
+    before = grounded_answers()
     q = "The Celadon Observatory launch code is " + secrets.token_hex(6) + "."
     id = req("POST", "documents", files={"files": ("smoke.txt", q)})[0]["id"]
     try:
@@ -71,6 +83,7 @@ def smoke():
         cid = e["meta"]["conversation_id"]
         try:
             assert any(s["document"] == id for s in e["meta"]["sources"])
+            assert grounded_answers() > before
             req("PATCH", "conversations/" + cid, json={"title": "Smoke"})
             assert len(req("GET", "conversations/" + cid)["messages"]) == 2
             print("Grounded stream and conversation passed", flush=True)

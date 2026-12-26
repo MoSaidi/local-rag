@@ -74,7 +74,7 @@ services:
     user: "${LOCAL_UID:-1000}:1000"
     ports: ["127.0.0.1:${PORT:-8080}:8080"]
     environment: {ROLE: rag, ORIGIN: "http://127.0.0.1:${PORT:-8080}"}
-    secrets: [rag,session]
+    secrets: [rag,session,metrics]
     volumes: ["documents:/documents","../.local/models:/models:ro","../config:/srv/config:ro"]
     depends_on:
       migrate: {condition: service_completed_successfully}
@@ -111,4 +111,5 @@ secrets:
   worker: {file: "../.local/${SECRETS_DIR:-secrets}/worker"}
   rag: {file: "../.local/${SECRETS_DIR:-secrets}/rag"}
   session: {file: "../.local/${SECRETS_DIR:-secrets}/session"}
+  metrics: {file: "../.local/${SECRETS_DIR:-secrets}/metrics"}
   admin: {file: "../.local/${SECRETS_DIR:-secrets}/admin"}

@@ -30,17 +30,30 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Package the tagged source and changelog
+        id: package
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             git merge-base --is-ancestor "refs/tags/$TAG^{commit}" HEAD
           fi
           # Keep the current publishing logic when retrying an older release.
-          cp scripts/build-services.sh "$RUNNER_TEMP/build-services.sh"
+          cp docker-bake.hcl "$RUNNER_TEMP/docker-bake.hcl"
           git checkout --detach "refs/tags/$TAG"
           bash scripts/package-release.sh
-      - name: Build tagged services
-        run: bash "$RUNNER_TEMP/build-services.sh"
+          cp "$RUNNER_TEMP/docker-bake.hcl" docker-bake.hcl
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        env:
+          GHA_CACHE: "true"
+        with:
+          source: .
+          files: docker-bake.hcl
+          targets: ci
+          load: true
+          set: |
+            ci-*.labels.org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            ci-*.labels.org.opencontainers.image.revision=${{ steps.package.outputs.revision }}
       - name: Publish API and worker images to GHCR
         env:
           GH_TOKEN: ${{ github.token }}

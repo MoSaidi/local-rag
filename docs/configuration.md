@@ -13,6 +13,8 @@ Use environment variables in the shell launching Task. The example values in `.e
 | TEI_MEMORY | 2g | embedding container limit |
 | WORKER_MEMORY | 2g | worker container limit |
 | PORT | 8080 | API host port, export in the shell for Task scripts |
+| GRAFANA_PORT | 3000 | Optional Grafana dashboard port |
+| PROMETHEUS_PORT | 9090 | Optional Prometheus port |
 | TEST_PORT | 18081 | isolated integration project port |
 
 Recreate containers with `task up` after changing resource limits. The model server uses a single chat slot, three generation threads and a maximum context of 4096. CPU limits can throttle these threads.

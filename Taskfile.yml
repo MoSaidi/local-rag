@@ -10,8 +10,8 @@ tasks:
     preconditions:
       - sh: command -v docker && command -v uv && command -v openssl && command -v curl
         msg: Install Docker, uv, OpenSSL and curl.
-      - sh: docker info >/dev/null && scripts/compose version
-        msg: Start Docker and install Compose v2.
+      - sh: docker info >/dev/null && docker buildx version && scripts/compose version
+        msg: Start Docker and install Buildx and Compose v2.
     cmds:
       - uv --version
       - docker --version
@@ -59,11 +59,11 @@ tasks:
     desc: Preview local documents in SOURCE (default corpus/input)
     cmds: ['{{.PY}} python -m scripts.corpus list --source {{.SOURCE | default "corpus/input" | shellQuote}}']
   build:
-    desc: Build pinned services
+    desc: Build and load local images with Docker Buildx Bake
     cmds:
-      - docker build -t local-rag-runtime:1 -f apps/runtime.Dockerfile .
-      - '{{.DC}} build'
+      - scripts/compose bake --load
   up:
+    deps: [secrets]
     desc: Start the platform and wait for readiness
     cmds:
       - '{{.DC}} up -d --no-build'
@@ -121,10 +121,27 @@ tasks:
     requires: {vars: [BACKUP]}
     prompt: Replace the current knowledge base and settings with this backup?
     cmds: ['{{.PY}} scripts/archive.py restore {{.BACKUP | shellQuote}}']
-  down:
-    cmds: ['{{.DC}} down']
-  clean:
-    prompt: Permanently remove the database, documents, downloaded models and local credentials?
+  monitoring:up:
+    desc: Start Prometheus and Grafana for the running RAG workspace
+    deps: [secrets]
     cmds:
-      - '{{.DC}} down --volumes'
+      - bash scripts/monitoring.sh
+  monitoring:down:
+    desc: Stop monitoring and retain metrics and dashboard data
+    cmds: ['{{.DC}} --profile monitoring rm -sf grafana prometheus']
+  monitoring:status:
+    desc: Show monitoring services
+    cmds: ['{{.DC}} --profile monitoring ps -a grafana prometheus']
+  monitoring:logs:
+    desc: Follow monitoring logs
+    cmds: ['{{.DC}} --profile monitoring logs --tail 100 -f grafana prometheus']
+  monitoring:restart:
+    desc: Restart Prometheus and Grafana
+    cmds: ['{{.DC}} --profile monitoring restart grafana prometheus']
+  down:
+    cmds: ['{{.DC}} --profile monitoring down']
+  clean:
+    prompt: Permanently remove the database, documents, downloaded models, monitoring history and local credentials?
+    cmds:
+      - '{{.DC}} --profile monitoring down --volumes'
       - '{{.PY}} scripts/archive.py clean'

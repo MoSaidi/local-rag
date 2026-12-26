@@ -2,9 +2,21 @@
 
 ## Service boundaries
 
-Compose creates a bridge network for the five long-running services. Only the API binds to a host interface. Storage initialization and SQL migration run to completion before application startup. PostgreSQL owns the schema. A migration ledger and an advisory lock serialize numbered SQL scripts. Runtime roles get explicit table grants. The worker has no access to password hashes or conversations.
+Compose creates a bridge network for the five long-running services. By default, only the API binds to a host interface. Storage initialization and SQL migration run to completion before application startup. PostgreSQL owns the schema. A migration ledger and an advisory lock serialize numbered SQL scripts. Runtime roles get explicit table grants. The worker has no access to password hashes or conversations.
 
 The API and worker share a UUID-keyed document volume. The storage adapter in `apps/core.py` maps keys to local paths. A future object store would need a staging or streaming implementation for parsing and download. File content never determines a storage path.
+
+## Optional monitoring
+
+The [monitoring profile](monitoring.md) adds two loopback ports. Grafana queries Prometheus on a separate network. Prometheus reads the API’s aggregate measurements over the application network using a dedicated bearer token.
+
+```mermaid
+flowchart LR
+    Browser -->|127.0.0.1 port 3000| Grafana
+    Grafana -->|PromQL| Prometheus
+    Prometheus -->|GET /metrics every 15s| API[FastAPI]
+    API -->|Document and job counts| PostgreSQL
+```
 
 ## Chat and retrieval
 
