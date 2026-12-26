@@ -9,6 +9,8 @@
 ![llama.cpp](https://img.shields.io/badge/llama.cpp-5B46CC)
 ![Hugging Face TEI](https://img.shields.io/badge/Hugging%20Face-TEI-FFCC4D?logo=huggingface)
 ![Docker Compose](https://img.shields.io/badge/Docker%20Compose-1769C2?logo=docker&logoColor=white)
+![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?logo=prometheus&logoColor=white)
+![Grafana](https://img.shields.io/badge/Grafana-F46800?logo=grafana&logoColor=white)
 
 Ask questions about your notes, manuals and research papers. Local RAG runs on one workstation and links answers to the passages it used. It runs on CPU by default, with optional NVIDIA GPU acceleration.
 
