@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
+import metrics as telemetry
 from core import (
     Jsonb,
     config,
@@ -30,7 +31,6 @@ from fastapi import FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from prometheus_client import Counter, Gauge, Histogram, generate_latest
 from pydantic import BaseModel, Field, ValidationError
 from settings_config import Settings, load_defaults
 
@@ -39,12 +39,6 @@ from models.manager import catalog, installed, root
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 origin = os.getenv("ORIGIN", "http://127.0.0.1:8080")
 attempts = deque()
-requests = Counter("inference_requests", "Generation requests")
-throughput = Gauge("inference_tokens_per_second", "Last completed request including prompt time")
-tokens = Counter("generated_tokens", "Generated model tokens")
-latency = Histogram("inference_seconds", "Generation duration")
-first = Histogram("first_token_seconds", "Time to first token")
-retrieval = Histogram("retrieval_seconds", "Retrieval duration")
 
 
 def require(ok, detail="Invalid request", status=400):
@@ -95,7 +89,8 @@ async def guard(r: Request, call_next):
             if r.method not in ("GET", "HEAD"):
                 if r.headers.get("origin") != origin or r.headers.get("x-local-rag") != "1":
                     return JSONResponse({"detail": "Invalid request origin"}, 403)
-            if path != "/api/session" or r.method != "POST":
+            r.state.scraper = telemetry.scrape_allowed(r)
+            if not r.state.scraper and (path != "/api/session" or r.method != "POST"):
                 r.state.user = await asyncio.to_thread(identify, r)
                 if not r.state.user:
                     return JSONResponse({"detail": "Sign in required"}, 401)
@@ -509,34 +504,43 @@ def source(id: UUID):
 
 
 def retrieve(q, cfg):
-    with retrieval.time():
+    pair = cfg["llm"], cfg["embedding"]
+    with telemetry.retrieval.labels(*pair).time():
         key = cfg["embedding"]
         dim = catalog[key]["dim"]
         require(server("embedding").get("key") == key, "Embedding model changing", 503)
-        vec = embed([q], key)[0]
+        with telemetry.embedding.labels(*pair).time():
+            vec = embed([q], key)[0]
         score = f"e.embedding::vector({dim}) <=> %s::vector({dim})"
         with db() as c:
-            rows = c.execute(
-                "select "
-                + fields
-                + ",1-("
-                + score
-                + ") as score"
-                + base
-                + f"""join embeddings e on e.chunk=ch.id and e.idx=i.id where vector_dims(e.embedding)={dim} and d.status!='deleting' and i.status='active' and i.model=%s and i.revision=%s and i.dim=%s order by {score} limit %s""",
-                (
-                    json.dumps(vec),
-                    key,
-                    catalog[key]["revision"],
-                    dim,
-                    json.dumps(vec),
-                    cfg["top_k"],
-                ),
-            ).fetchall()
+            with telemetry.search.labels(*pair).time():
+                rows = c.execute(
+                    "select "
+                    + fields
+                    + ",1-("
+                    + score
+                    + ") as score"
+                    + base
+                    + f"""join embeddings e on e.chunk=ch.id and e.idx=i.id where vector_dims(e.embedding)={dim} and d.status!='deleting' and i.status='active' and i.model=%s and i.revision=%s and i.dim=%s order by {score} limit %s""",
+                    (
+                        json.dumps(vec),
+                        key,
+                        catalog[key]["revision"],
+                        dim,
+                        json.dumps(vec),
+                        cfg["top_k"],
+                    ),
+                ).fetchall()
             require(
                 not one(c, "select maintenance from settings")["maintenance"], "Index changing", 503
             )
-        return select_sources(rows, cfg)
+        eligible = select_sources(rows, cfg)
+        if rows:
+            telemetry.similarity.labels(*pair).observe(rows[0]["score"])
+        telemetry.chunks.labels(*pair).observe(len(eligible))
+        if not eligible:
+            telemetry.empty.labels(*pair).inc()
+        return eligible
 
 
 def select_sources(rows, cfg):
@@ -577,7 +581,9 @@ def fit(q, cfg, history, sources):
                         if k != "content"
                     }
                 )
-        room -= count(refs)
+        reference_tokens = count(refs) if refs else 0
+        telemetry.context.labels(cfg["llm"], cfg["embedding"]).observe(reference_tokens)
+        room -= reference_tokens
         past = []
         for msg in reversed(history):
             room -= count(msg["content"]) + 12
@@ -635,7 +641,10 @@ def chat(r: Request, body: Question):
         answer = ""
         status = "stopped"
         start = time.monotonic()
-        requests.inc()
+        generated = None
+        pair = cfg["llm"], cfg["embedding"]
+        telemetry.requests.labels(*pair).inc()
+        telemetry.active.labels(*pair).inc()
         try:
             yield sse("meta", conversation_id=cid, mode=mode, sources=sources)
             payload = dict(
@@ -662,16 +671,13 @@ def chat(r: Request, body: Question):
                         break
                     data = json.loads(line[6:])
                     if data.get("usage"):
-                        generated = data["usage"].get("completion_tokens", 0)
-                        tokens.inc(generated)
-                        if generated:
-                            throughput.set(generated / (time.monotonic() - start))
+                        generated = data["usage"].get("completion_tokens")
                     if not data.get("choices"):
                         continue
                     text = data["choices"][0]["delta"].get("content", "")
                     if text:
                         if not answer:
-                            first.observe(time.monotonic() - start)
+                            telemetry.first.labels(*pair).observe(time.monotonic() - start)
                         answer += text
                         yield sse("token", text=text)
             if status != "done":
@@ -681,7 +687,7 @@ def chat(r: Request, body: Question):
             status = "failed"
             yield sse("error", reason="Generation interrupted or timed out")
         finally:
-            latency.observe(time.monotonic() - start)
+            telemetry.finish(pair, status, mode, time.monotonic() - start, generated)
             with db() as c:
                 c.execute(
                     "insert into messages(conversation,role,content,sources,mode,status) select id,'assistant',%s,%s,%s,%s from conversations where id=%s",
@@ -696,26 +702,11 @@ def healthy():
     return {"ok": True}
 
 
-def measures():
-    with db() as c:
-        return one(
-            c,
-            """select pg_database_size(current_database()) as database_bytes,
-        (select coalesce(sum(size),0)::bigint from documents) as document_bytes,
-        (select count(*) from documents where indexed is not null and status!='deleting') as indexed_documents,
-        (select count(*) from chunks ch join revisions r on ch.revision=r.id join indexes i on i.id=r.idx where i.status='active') as indexed_chunks,
-        (select count(*) from jobs where status='pending') as pending_jobs,
-        (select count(*) from jobs where status='done' and kind='index') as ingestion_success,
-        (select count(*) from jobs where status='failed' and kind='index') as ingestion_failure,
-        (select coalesce(sum(duration),0) from jobs where kind='index') as ingestion_seconds,
-        exists(select 1 from heartbeat where seen>now()-interval '25 seconds') as worker""",
-        )
-
-
 @app.get("/api/system/status")
 @app.get("/api/status")
 def status():
-    result = measures()
+    with db() as c:
+        result = telemetry.measures(c)
     before = time.process_time()
     start = time.monotonic()
     result.update(
@@ -752,12 +743,9 @@ def ready():
 
 @app.get("/metrics")
 def metrics(r: Request):
-    admin(r)
-    return Response(
-        generate_latest()
-        + "".join(f"local_rag_{k} {float(v)}\n" for k, v in measures().items()).encode(),
-        media_type="text/plain",
-    )
+    if not r.state.scraper:
+        admin(r)
+    return Response(telemetry.render(), media_type="text/plain; version=0.0.4")
 
 
 if Path("dist").exists():

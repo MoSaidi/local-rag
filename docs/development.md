@@ -2,7 +2,7 @@
 
 ## Install prerequisites
 
-1. On Windows enable virtualization, run `wsl --install -d Ubuntu` in an elevated PowerShell window and restart if prompted. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), enable its WSL2 engine and [Ubuntu integration](https://docs.docker.com/desktop/features/wsl/), then start Docker Desktop. On native Ubuntu use [Docker Engine and the Compose plugin](https://docs.docker.com/engine/install/ubuntu/).
+1. On Windows enable virtualization, run `wsl --install -d Ubuntu` in an elevated PowerShell window and restart if prompted. Install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), enable its WSL2 engine and [Ubuntu integration](https://docs.docker.com/desktop/features/wsl/), then start Docker Desktop. On native Ubuntu use [Docker Engine with the Buildx and Compose plugins](https://docs.docker.com/engine/install/ubuntu/).
 2. Work in the Linux filesystem, for example `~/projects/local-rag`. Run the commands below as your Linux user with Docker access. Use Linux rather than Windows executables for the development tools.
 3. Install [Go Task](https://taskfile.dev/docs/installation) and [uv](https://docs.astral.sh/uv/getting-started/installation/). The following commands download installers for review before execution.
 
@@ -20,6 +20,20 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Run [the initial setup](../README.md#getting-started) before starting development. It installs pinned Python interpreters, syncs dependencies, downloads the default models and builds the Docker images.
+
+## Docker builds
+
+Run `docker buildx version` to verify the plugin. Bake is included with Buildx. If you use Docker’s Ubuntu package repository, install a missing plugin with `sudo apt install docker-buildx-plugin`.
+
+`task build` merges [the Bake targets](../docker-bake.hcl) with the Compose files selected by `scripts/compose`. BuildKit shares the Python runtime across the API, worker and inference images and builds independent stages in parallel. Bake loads all five local images into Docker. Run `task up` to apply them.
+
+| Command | Purpose |
+| --- | --- |
+| `scripts/compose bake --print` | Inspect the selected image tags, build arguments and dependencies |
+| `GPU=0 task build` | Build CPU images without changing the saved GPU setting |
+| `bash scripts/build-services.sh` | Reproduce the CI image build locally without model weights or GPU images |
+
+After a CPU-only build on a GPU-enabled workspace, use `GPU=0 task up` to select the matching images. Run `task build` and `task up` without the override to return to the saved configuration.
 
 ## Local checks
 
@@ -55,7 +69,9 @@ Run `task up` to apply rebuilt images. With default retrieval settings and TXT u
 
 [CI](../.github/workflows/ci.yml) checks Conventional Commits, Python and frontend linting, both pytest suites, the frontend production build, Compose configuration and the API and worker images. Trivy blocks releases on fixable high or critical vulnerabilities in production dependencies. Full inference and browser tests run separately with `task integration`.
 
-[Dependabot](../.github/dependabot.yml) checks GitHub Actions, uv, npm, Dockerfiles and Compose weekly. Review and merge its pull requests through the usual CI checks.
+CI and release builds use the `ci` Bake group with separate GitHub Actions caches for the API and worker. Local builds use the selected builder’s own cache.
+
+[Dependabot](../.github/dependabot.yml) checks GitHub Actions, uv, npm, Dockerfiles and Compose monthly. Review and merge its pull requests through the usual CI checks.
 
 ## Automated releases
 
@@ -65,4 +81,4 @@ The workflow updates both Python service versions and lockfiles, generates `CHAN
 
 The workflow uses the built-in GitHub token. Repository rules must allow Actions to push the release commit and tag, create releases and publish packages. A manual CI run on a branch validates the code without bumping the version.
 
-To retry a failed publication after a workflow change, open **Actions → Create release → Run workflow** on the default branch. Enter the existing tag, such as `v1.1.0`. The workflow uses the current build script with the tagged source and checks that the tagged commit is in the default branch history. For an existing GHCR package, check **Package settings → Manage Actions access** and grant this repository **Write** access if needed.
+To retry a failed publication after a workflow change, open **Actions → Create release → Run workflow** on the default branch. Enter the existing tag, such as `v1.1.0`. The workflow uses the current Bake definition with the tagged source and checks that the tagged commit is in the default branch history. For an existing GHCR package, check **Package settings → Manage Actions access** and grant this repository **Write** access if needed.

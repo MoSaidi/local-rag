@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: ci
   - package-ecosystem: uv
@@ -15,7 +15,7 @@ updates:
       - dependency-name: tokenizers
         versions: ["1.0.0"]
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: chore(deps)
   - package-ecosystem: npm
@@ -25,7 +25,7 @@ updates:
       - dependency-name: typescript
         versions: [">=6.1.0"]
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: chore(deps)
       prefix-development: chore(deps-dev)
@@ -38,7 +38,7 @@ updates:
     ignore:
       - dependency-name: local-rag-runtime
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: chore(deps)
   - package-ecosystem: docker-compose
@@ -47,6 +47,6 @@ updates:
     ignore:
       - dependency-name: "local-rag-*"
     schedule:
-      interval: weekly
+      interval: monthly
     commit-message:
       prefix: chore(deps)

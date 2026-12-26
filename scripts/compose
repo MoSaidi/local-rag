@@ -2,7 +2,7 @@
 set -eu
 export LOCAL_UID=$(id -u)
 if docker compose version >/dev/null 2>&1; then cmd=(docker compose); else cmd=(docker-compose); fi
-files=(-f apps/compose.yaml)
+files=(-f apps/compose.yaml -f apps/compose.monitoring.yaml)
 # task gpu:enable creates the marker. GPU=0 ignores it for one command.
 if [ "${GPU:-}" != 0 ] && [ -e .local/gpu ]; then
   files+=(-f apps/compose.gpu.yaml)
@@ -11,5 +11,9 @@ if [ "${GPU:-}" != 0 ] && [ -e .local/gpu ]; then
     export TEI_CUDA_IMAGE
     files+=(-f apps/compose.gpu-embeddings.yaml)
   fi
+fi
+if [ "${1:-}" = bake ]; then
+  shift
+  exec docker buildx bake "${files[@]}" -f docker-bake.hcl local "$@"
 fi
 exec "${cmd[@]}" "${files[@]}" "$@"

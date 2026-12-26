@@ -15,7 +15,7 @@ with httpx.Client(base_url=origin, headers={"Origin": origin, "X-Local-RAG": "1"
 | Method and path | Body or response |
 |---|---|
 | GET /healthz, GET /readyz | Process and aggregate readiness, public |
-| GET /metrics | Prometheus text, authenticated administrator |
+| GET /metrics | Prometheus text for administrators or the dedicated [scrape token](monitoring.md) sent as a Bearer token |
 | POST /api/session | username and password, sets HttpOnly cookie |
 | GET /api/session, DELETE /api/session | Account summary or invalidate sessions |
 | POST /api/account/password | current and password, at least 12 new characters, invalidates sessions |

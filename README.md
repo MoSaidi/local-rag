@@ -24,7 +24,7 @@ Ask questions about your notes, manuals and research papers. Local RAG runs on o
 
 ## Architecture
 
-![Local RAG architecture with blue arrows for API requests and green arrows for background indexing](docs/images/global-architecture.png)
+![Local RAG architecture with blue arrows for API requests, green for indexing and orange for optional Grafana and Prometheus monitoring](docs/images/global-architecture.png)
 
 [View full-size diagram](docs/images/global-architecture.png) · [Editable Excalidraw file](docs/architecture.excalidraw)
 
@@ -32,7 +32,7 @@ FastAPI serves the React workspace and streams answers from llama.cpp. The inges
 
 ## Getting started
 
-Use x86-64 Ubuntu or Ubuntu on WSL2 with Docker Compose, Go Task and uv. See [installation instructions](docs/development.md#install-prerequisites) for Docker and command-line tools.
+Use x86-64 Ubuntu or Ubuntu on WSL2 with Docker Compose, Buildx, Go Task and uv. See [installation instructions](docs/development.md#install-prerequisites) for Docker and command-line tools.
 
 Start with four CPU cores, 8 GB of available RAM and 15 GB of free disk, plus space for documents, indexes and backups. Setup needs internet access to download images and models. Chat, search and indexing run locally.
 
@@ -78,6 +78,16 @@ The screenshots use an optional Kubernetes sample. Run `task ingest:sample` to i
 | **Set chunk sizes and upload limits** | **Check service health and active devices** |
 | [![Ingestion settings for chunking, overlap and accepted file formats](docs/images/settings-ingestion.png)](docs/images/settings-ingestion.png) | [![System status showing service health, active devices and resource usage](docs/images/settings-system.png)](docs/images/settings-system.png) |
 
+## Optional monitoring
+
+Run `task monitoring:up` after `task up`. Open [Grafana](http://127.0.0.1:3000) as **admin** with the initial password in `.local/secrets/grafana`. The [monitoring guide](docs/monitoring.md) explains the inference, retrieval and indexing panels.
+
+[![Grafana overview and LLM inference metrics](docs/images/monitoring1.png)](docs/images/monitoring1.png)
+
+| Retrieval and grounding | Documents and indexing |
+| --- | --- |
+| [![Answer mix, similarity and retrieval latency](docs/images/monitoring2.png)](docs/images/monitoring2.png) | [![Worker health, indexing jobs and document storage](docs/images/monitoring3.png)](docs/images/monitoring3.png) |
+
 ## Available commands
 
 Run `task --list-all` for the complete list.
@@ -85,6 +95,7 @@ Run `task --list-all` for the complete list.
 | Command | Purpose |
 | --- | --- |
 | `task check` | Check prerequisites without installing the app |
+| `task build` | Build and load the local images with [Buildx Bake](docs/development.md#docker-builds) |
 | `task up` / `task down` | Start or stop services while preserving data |
 | `task status` / `task logs` | Inspect containers or follow logs |
 | `task reindex` | Rebuild the index for existing documents |

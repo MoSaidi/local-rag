@@ -119,7 +119,7 @@ def restore(folder):
 def main():
     os.umask(0o077)
     if sys.argv[1] == "clean":
-        for name in ("models", "control", "secrets"):
+        for name in ("models", "control", "secrets", "monitoring"):
             p = Path(".local", name)
             if p.exists():
                 shutil.rmtree(p)

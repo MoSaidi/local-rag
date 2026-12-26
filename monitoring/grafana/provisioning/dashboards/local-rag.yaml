@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: Local RAG
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards
