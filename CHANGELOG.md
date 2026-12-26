@@ -1,3 +1,9 @@
+## v1.2.0 (2026-12-26)
+
+### Feat
+
+- **monitoring**: add Prometheus and Grafana observability
+
 ## v1.1.4 (2026-12-24)
 
 ### Fix
