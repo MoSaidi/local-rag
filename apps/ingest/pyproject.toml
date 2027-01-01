@@ -2,7 +2,7 @@
 name="local-ingest"
 version="1.2.0"
 requires-python="==3.13.*"
-dependencies=["httpx","psycopg[binary]","pypdf","python-docx","tokenizers==0.23.3","prometheus-client"]
+dependencies=["httpx","psycopg[binary]","pypdf","python-docx","tokenizers==1.0.1","prometheus-client"]
 
 [dependency-groups]
 dev=["pytest","ruff"]
